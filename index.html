@@ -1,0 +1,962 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Thought Visualizer</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600&family=Space+Mono:wght@400;700&display=swap');
+
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+
+:root{
+  --void:    #060610;
+  --indigo:  #4040ff;
+  --cyan:    #00e5ff;
+  --violet:  #9b40ff;
+  --phosphor:#e8e8ff;
+  --slate:   #2a2a4a;
+  --dim:     #4a4a7a;
+  --mono:    'Space Mono',monospace;
+  --sans:    'Space Grotesk',sans-serif;
+}
+
+html,body{
+  height:100%;overflow:hidden;
+  background:var(--void);
+  color:var(--phosphor);
+  font-family:var(--sans);
+  user-select:none;
+}
+
+/* ── ART CANVAS fills everything ── */
+#artCanvas{
+  position:fixed;inset:0;
+  width:100%;height:100%;
+  display:block;
+}
+
+/* ── CAMERA pip ── */
+#camWrap{
+  position:fixed;top:20px;left:20px;z-index:30;
+  display:flex;flex-direction:column;gap:6px;
+}
+#videoEl{
+  width:140px;height:100px;
+  object-fit:cover;transform:scaleX(-1);
+  border-radius:8px;
+  border:1px solid rgba(64,64,255,0.3);
+  display:block;
+  opacity:0.8;
+}
+#faceOverlay{
+  position:absolute;top:0;left:0;
+  width:140px;height:100px;
+  border-radius:8px;
+  pointer-events:none;
+  transform:scaleX(-1);
+}
+#camLabel{
+  font-family:var(--mono);font-size:9px;
+  color:var(--dim);letter-spacing:0.12em;
+  text-transform:uppercase;text-align:center;
+}
+
+/* ── HUD STRIP ── */
+#hud{
+  position:fixed;bottom:0;left:0;right:0;z-index:30;
+  padding:14px 28px 18px;
+  background:linear-gradient(transparent,rgba(6,6,16,0.96));
+  display:flex;align-items:flex-end;gap:32px;
+}
+
+/* Big tension readout */
+#tensionBlock{
+  display:flex;flex-direction:column;gap:2px;
+  min-width:120px;
+}
+#tensionVal{
+  font-family:var(--mono);font-size:42px;font-weight:700;
+  line-height:1;letter-spacing:-0.02em;
+  transition:color 0.4s;
+  color:var(--cyan);
+}
+#tensionLabel{
+  font-family:var(--mono);font-size:9px;
+  color:var(--dim);letter-spacing:0.18em;text-transform:uppercase;
+}
+
+/* EEG waveform readout */
+#eegWrap{
+  flex:1;display:flex;flex-direction:column;gap:4px;
+}
+#eegLabel{
+  font-family:var(--mono);font-size:9px;
+  color:var(--dim);letter-spacing:0.14em;text-transform:uppercase;
+}
+#eegCanvas{display:block;border-radius:3px}
+
+/* Meters */
+#meters{
+  display:flex;flex-direction:column;gap:8px;
+  min-width:180px;
+}
+.meter-row{display:flex;align-items:center;gap:10px}
+.meter-name{
+  font-family:var(--mono);font-size:9px;
+  color:var(--dim);letter-spacing:0.1em;text-transform:uppercase;
+  width:68px;flex-shrink:0;
+}
+.meter-bar{
+  flex:1;height:3px;background:rgba(42,42,74,0.8);
+  border-radius:2px;overflow:hidden;
+}
+.meter-fill{height:100%;border-radius:2px;transition:width 0.3s}
+.meter-val{
+  font-family:var(--mono);font-size:9px;
+  color:var(--phosphor);width:28px;text-align:right;
+}
+
+/* Complexity badge */
+#complexityBadge{
+  display:flex;flex-direction:column;align-items:center;gap:4px;
+  min-width:80px;
+}
+#complexityLevel{
+  font-family:var(--mono);font-size:11px;font-weight:700;
+  letter-spacing:0.12em;text-transform:uppercase;
+  padding:4px 10px;border-radius:4px;
+  border:1px solid rgba(64,64,255,0.4);
+  color:var(--indigo);
+  transition:all 0.5s;
+  text-align:center;
+}
+#complexityLevel.level2{color:var(--cyan);border-color:rgba(0,229,255,0.4)}
+#complexityLevel.level3{color:var(--violet);border-color:rgba(155,64,255,0.4)}
+#complexityLevel.level4{
+  color:#ff40ff;border-color:rgba(255,64,255,0.5);
+  box-shadow:0 0 16px rgba(255,64,255,0.2);
+  animation:throb 0.8s ease infinite;
+}
+@keyframes throb{0%,100%{box-shadow:0 0 16px rgba(255,64,255,0.2)}50%{box-shadow:0 0 32px rgba(255,64,255,0.5)}}
+
+#complexityLabel{
+  font-family:var(--mono);font-size:9px;
+  color:var(--dim);letter-spacing:0.12em;text-transform:uppercase;
+}
+
+/* Stats */
+#stats{
+  display:flex;flex-direction:column;gap:6px;
+  min-width:100px;
+}
+.stat-row{display:flex;flex-direction:column;gap:1px}
+.stat-val{
+  font-family:var(--mono);font-size:16px;font-weight:700;
+  color:var(--phosphor);letter-spacing:-0.01em;
+}
+.stat-name{
+  font-family:var(--mono);font-size:9px;
+  color:var(--dim);letter-spacing:0.1em;text-transform:uppercase;
+}
+
+/* Controls */
+#ctrlRow{
+  position:fixed;top:20px;right:20px;z-index:30;
+  display:flex;gap:8px;flex-direction:column;align-items:flex-end;
+}
+.ctrl-btn{
+  font-family:var(--mono);font-size:10px;
+  letter-spacing:0.1em;text-transform:uppercase;
+  padding:8px 14px;border-radius:6px;border:none;cursor:pointer;
+  transition:all 0.2s;
+  background:rgba(42,42,74,0.7);
+  border:1px solid rgba(64,64,255,0.25);
+  color:var(--dim);
+  backdrop-filter:blur(8px);
+}
+.ctrl-btn:hover{background:rgba(64,64,255,0.15);color:var(--phosphor)}
+.ctrl-btn.active{
+  background:rgba(64,64,255,0.2);
+  border-color:var(--indigo);color:var(--phosphor);
+}
+
+/* Mode label */
+#modeTag{
+  font-family:var(--mono);font-size:9px;
+  color:var(--dim);letter-spacing:0.14em;text-transform:uppercase;
+  text-align:right;
+}
+
+/* Loading */
+#loadScreen{
+  position:fixed;inset:0;z-index:999;
+  background:var(--void);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:20px;
+}
+#loadScreen.gone{display:none}
+#loadTitle{
+  font-family:var(--mono);font-size:20px;font-weight:700;
+  color:var(--cyan);letter-spacing:0.08em;
+}
+#loadMsg{
+  font-family:var(--mono);font-size:11px;
+  color:var(--dim);letter-spacing:0.1em;
+}
+#loadBar{
+  width:240px;height:1px;
+  background:var(--slate);overflow:hidden;
+}
+#loadFill{
+  height:100%;width:0%;
+  background:linear-gradient(90deg,var(--indigo),var(--cyan));
+  transition:width 0.4s;
+}
+.load-pulse{
+  width:4px;height:4px;border-radius:50%;
+  background:var(--cyan);
+  box-shadow:0 0 12px var(--cyan);
+  animation:pulse 1.4s ease infinite;
+}
+@keyframes pulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(2);opacity:0.4}}
+
+/* Thought log — floating whispers */
+#thoughtLog{
+  position:fixed;right:20px;bottom:130px;z-index:20;
+  display:flex;flex-direction:column;gap:6px;
+  align-items:flex-end;pointer-events:none;
+  max-width:220px;
+}
+.thought-whisper{
+  font-family:var(--sans);font-size:11px;font-weight:300;
+  color:rgba(232,232,255,0.5);
+  letter-spacing:0.04em;
+  padding:4px 10px;
+  background:rgba(42,42,74,0.3);
+  border-radius:20px;
+  border-right:2px solid rgba(64,64,255,0.4);
+  animation:fadeWhisper 4s ease forwards;
+}
+@keyframes fadeWhisper{0%{opacity:0;transform:translateX(8px)}10%{opacity:1;transform:translateX(0)}80%{opacity:0.5}100%{opacity:0;transform:translateX(4px)}}
+
+/* No-camera message */
+#noCamera{
+  position:fixed;inset:0;z-index:50;
+  display:none;
+  flex-direction:column;align-items:center;justify-content:center;
+  gap:16px;background:rgba(6,6,16,0.9);
+}
+#noCamera p{
+  font-family:var(--mono);font-size:13px;
+  color:var(--dim);letter-spacing:0.06em;text-align:center;line-height:1.8;
+}
+#noCamera .big{font-size:40px;line-height:1}
+</style>
+</head>
+<body>
+
+<!-- Load screen -->
+<div id="loadScreen">
+  <div class="load-pulse"></div>
+  <div id="loadTitle">THOUGHT VISUALIZER</div>
+  <div id="loadMsg">Initializing neural interface…</div>
+  <div id="loadBar"><div id="loadFill"></div></div>
+</div>
+
+<!-- No camera fallback -->
+<div id="noCamera">
+  <div class="big">🧠</div>
+  <p>Camera access is needed to measure<br>facial tension and visualize your thoughts.<br><br>Allow camera access and reload the page.</p>
+</div>
+
+<!-- Art canvas -->
+<canvas id="artCanvas"></canvas>
+
+<!-- Camera pip -->
+<div id="camWrap">
+  <div style="position:relative">
+    <video id="videoEl" autoplay muted playsinline></video>
+    <canvas id="faceOverlay"></canvas>
+  </div>
+  <div id="camLabel">tension input</div>
+</div>
+
+<!-- Controls -->
+<div id="ctrlRow">
+  <div id="modeTag">render mode</div>
+  <button class="ctrl-btn active" id="btnGraph"   onclick="setMode('graph')">Graph</button>
+  <button class="ctrl-btn"        id="btnFlow"    onclick="setMode('flow')">Flow</button>
+  <button class="ctrl-btn"        id="btnAttract" onclick="setMode('attractor')">Attractor</button>
+  <button class="ctrl-btn"        id="btnClear"   onclick="clearCanvas()">Clear</button>
+  <button class="ctrl-btn"        id="btnSave"    onclick="saveCanvas()">Save</button>
+</div>
+
+<!-- Thought log -->
+<div id="thoughtLog"></div>
+
+<!-- EEG HUD -->
+<div id="hud">
+  <div id="tensionBlock">
+    <div id="tensionVal">0.00</div>
+    <div id="tensionLabel">tension index</div>
+  </div>
+
+  <div id="eegWrap">
+    <div id="eegLabel">brainwave (simulated eeg)</div>
+    <canvas id="eegCanvas" width="300" height="40"></canvas>
+  </div>
+
+  <div id="meters">
+    <div class="meter-row">
+      <span class="meter-name">Brow furrow</span>
+      <div class="meter-bar"><div class="meter-fill" id="mBrow" style="background:var(--cyan);width:0%"></div></div>
+      <span class="meter-val" id="vBrow">0</span>
+    </div>
+    <div class="meter-row">
+      <span class="meter-name">Jaw set</span>
+      <div class="meter-bar"><div class="meter-fill" id="mJaw" style="background:var(--violet);width:0%"></div></div>
+      <span class="meter-val" id="vJaw">0</span>
+    </div>
+    <div class="meter-row">
+      <span class="meter-name">Gaze focus</span>
+      <div class="meter-bar"><div class="meter-fill" id="mGaze" style="background:var(--indigo);width:0%"></div></div>
+      <span class="meter-val" id="vGaze">0</span>
+    </div>
+    <div class="meter-row">
+      <span class="meter-name">Lip press</span>
+      <div class="meter-bar"><div class="meter-fill" id="mLip" style="background:#ff40ff;width:0%"></div></div>
+      <span class="meter-val" id="vLip">0</span>
+    </div>
+  </div>
+
+  <div id="complexityBadge">
+    <div id="complexityLevel">calm</div>
+    <div id="complexityLabel">complexity</div>
+  </div>
+
+  <div id="stats">
+    <div class="stat-row">
+      <div class="stat-val" id="sNodes">0</div>
+      <div class="stat-name">nodes</div>
+    </div>
+    <div class="stat-row">
+      <div class="stat-val" id="sEdges">0</div>
+      <div class="stat-name">edges</div>
+    </div>
+    <div class="stat-row">
+      <div class="stat-val" id="sPeak">0.00</div>
+      <div class="stat-name">peak</div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ════════════════════════════════════════════════════════════
+//  THOUGHT VISUALIZER ENGINE
+//  face-api.js → facial tension → generative art
+// ════════════════════════════════════════════════════════════
+
+const FACEAPI_SRC  = 'https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js';
+const WEIGHTS_URL  = 'https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/weights';
+
+// ── CANVAS SETUP ──
+const artCanvas = document.getElementById('artCanvas');
+const AC = artCanvas.getContext('2d');
+const eegCanvas = document.getElementById('eegCanvas');
+const EC = eegCanvas.getContext('2d');
+const faceOverlay = document.getElementById('faceOverlay');
+const FC = faceOverlay.getContext('2d');
+const video = document.getElementById('videoEl');
+
+function resize() {
+  artCanvas.width  = window.innerWidth;
+  artCanvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ── STATE ──
+let tension       = 0;     // 0–1 smoothed
+let rawTension    = 0;
+let peakTension   = 0;
+let browScore     = 0;
+let jawScore      = 0;
+let gazeScore     = 0;
+let lipScore      = 0;
+let nodeCount     = 0;
+let edgeCount     = 0;
+let renderMode    = 'graph';
+let faceReady     = false;
+let t             = 0;
+let lastThought   = 0;
+
+// Thought graph state
+const nodes   = [];
+const edges   = [];
+const MAX_NODES = 80;
+const MAX_EDGES = 200;
+
+// EEG buffer
+const EEG_LEN = 150;
+const eegBuf  = new Float32Array(EEG_LEN);
+let eegPtr    = 0;
+
+// Flow field
+const FLOW_COLS = 40, FLOW_ROWS = 30;
+let flowField   = new Float32Array(FLOW_COLS * FLOW_ROWS);
+const flowParticles = [];
+const MAX_FLOW  = 600;
+
+// Attractor points
+let attractorPts = [];
+
+// Whisper phrases keyed to tension levels
+const WHISPERS = {
+  low:    ['thinking…','processing…','connecting…','drifting…','wondering…'],
+  mid:    ['pattern emerging','signal rising','thoughts branching','focus sharpening','ideas forming'],
+  high:   ['deep focus','peak cognition','network saturating','threshold reached','mind in overdrive'],
+};
+
+// ── UTILITY ──
+function lerp(a,b,t){ return a+(b-a)*t }
+function clamp(v,lo,hi){ return Math.max(lo,Math.min(hi,v)) }
+function rand(lo,hi){ return lo+Math.random()*(hi-lo) }
+function hsl(h,s,l,a=1){ return `hsla(${h},${s}%,${l}%,${a})` }
+
+// tension → colour: indigo (calm) → cyan (focus) → violet (deep) → magenta (peak)
+function tensionColor(ten, alpha=1) {
+  if (ten < 0.25) return `rgba(64,64,255,${alpha})`;
+  if (ten < 0.5)  return `rgba(0,${Math.round(100+ten*620)},255,${alpha})`;
+  if (ten < 0.75) return `rgba(${Math.round(ten*400)},64,255,${alpha})`;
+  return `rgba(255,${Math.round(64*(1-ten)*4)},255,${alpha})`;
+}
+
+// ── FACE TENSION DERIVATION ──
+// We derive tension from expression scores as a proxy for cognitive load:
+//   angry + disgusted + fearful (brow furrow, jaw set)
+//   neutral eye openness (gaze focus = inverse of very relaxed)
+//   sad score correlates with lip press + brow
+function computeTension(exprs, landmarks) {
+  if (!exprs) return 0;
+
+  // Brow furrow: angry + disgusted drive brow compression
+  const brow = clamp(exprs.angry*1.8 + exprs.disgusted*1.2 + exprs.fearful*0.9, 0, 1);
+  // Jaw tension: angry + fearful (jaw tightens under stress)
+  const jaw  = clamp(exprs.angry*1.5 + exprs.fearful*1.1 + exprs.sad*0.6, 0, 1);
+  // Gaze focus: inverse of neutral (pure neutrality = zoned out, NOT focused)
+  const gaze = clamp(1 - exprs.neutral*0.7 + exprs.surprised*0.3, 0, 1);
+  // Lip press: sad + disgusted + fearful
+  const lip  = clamp(exprs.sad*1.2 + exprs.disgusted*0.9 + exprs.fearful*0.8, 0, 1);
+
+  browScore = brow; jawScore = jaw; gazeScore = gaze; lipScore = lip;
+
+  // Weighted composite tension index
+  return clamp(brow*0.35 + jaw*0.25 + gaze*0.25 + lip*0.15, 0, 1);
+}
+
+// ── NODE/EDGE GRAPH ──
+function spawnNode() {
+  const W = artCanvas.width, H = artCanvas.height;
+  // Nodes cluster more tightly at higher tension
+  const spread = lerp(0.6, 0.25, tension);
+  const cx = W/2 + rand(-W*spread, W*spread);
+  const cy = H/2 + rand(-H*spread, H*spread);
+
+  const depth = Math.floor(tension * 4); // 0-4 recursion depth
+  nodes.push({
+    x: cx, y: cy,
+    vx: rand(-0.4,0.4)*tension,
+    vy: rand(-0.4,0.4)*tension,
+    r:  lerp(1.5, 5, tension) * (0.5 + Math.random()),
+    hue: lerp(240, 300, tension) + rand(-20,20),
+    sat: lerp(60, 100, tension),
+    lum: lerp(55, 80, tension),
+    birth: t,
+    life: lerp(6, 18, tension),
+    depth,
+    pulsePhase: Math.random()*Math.PI*2,
+  });
+  if (nodes.length > MAX_NODES) nodes.splice(0,1);
+  nodeCount = nodes.length;
+}
+
+function spawnEdge(a, b) {
+  if (!a || !b || a===b) return;
+  const ctrl1x = (a.x+b.x)/2 + rand(-120,120)*tension;
+  const ctrl1y = (a.y+b.y)/2 + rand(-120,120)*tension;
+  const ctrl2x = (a.x+b.x)/2 + rand(-80,80)*tension;
+  const ctrl2y = (a.y+b.y)/2 + rand(-80,80)*tension;
+  edges.push({
+    a,b,ctrl1x,ctrl1y,ctrl2x,ctrl2y,
+    alpha: lerp(0.04, 0.25, tension),
+    hue: lerp(220,280,tension)+rand(-30,30),
+    birth: t,
+    life: lerp(4, 14, tension),
+    // harmonic: how many "wiggles" in the curve — more at higher tension
+    harmonic: Math.floor(1 + tension*5),
+  });
+  if (edges.length > MAX_EDGES) edges.splice(0,1);
+  edgeCount = edges.length;
+}
+
+// ── DRAW GRAPH MODE ──
+function drawGraph() {
+  const W = artCanvas.width, H = artCanvas.height;
+
+  // Fade trail — less fade = more accumulation = history visible
+  AC.fillStyle = `rgba(6,6,16,${lerp(0.04, 0.12, tension)})`;
+  AC.fillRect(0,0,W,H);
+
+  // Draw edges
+  for (const e of edges) {
+    const age = t - e.birth;
+    if (age > e.life) continue;
+    const lifeAlpha = Math.sin((age/e.life)*Math.PI);
+
+    // Lissajous-style harmonic curve between nodes
+    AC.beginPath();
+    const steps = 40 + e.harmonic * 12;
+    for (let i=0; i<=steps; i++) {
+      const p = i/steps;
+      // Cubic bezier position
+      const bp  = 1-p;
+      const bx  = bp*bp*bp*e.a.x + 3*bp*bp*p*e.ctrl1x + 3*bp*p*p*e.ctrl2x + p*p*p*e.b.x;
+      const by  = bp*bp*bp*e.a.y + 3*bp*bp*p*e.ctrl1y + 3*bp*p*p*e.ctrl2y + p*p*p*e.b.y;
+      // Add harmonic ripple
+      const perp = Math.atan2(e.b.y-e.a.y, e.b.x-e.a.x) + Math.PI/2;
+      const amp  = Math.sin(p*Math.PI*e.harmonic + t*2) * 12 * tension;
+      const fx   = bx + Math.cos(perp)*amp;
+      const fy   = by + Math.sin(perp)*amp;
+      i===0 ? AC.moveTo(fx,fy) : AC.lineTo(fx,fy);
+    }
+    AC.strokeStyle = hsl(e.hue, 80, 65, e.alpha * lifeAlpha * 1.8);
+    AC.lineWidth = lerp(0.3, 1.4, tension);
+    AC.stroke();
+  }
+
+  // Draw nodes
+  for (const n of nodes) {
+    const age = t - n.birth;
+    if (age > n.life) continue;
+    const lifeAlpha = Math.sin((age/n.life)*Math.PI);
+    const pulse = 1 + Math.sin(t*3 + n.pulsePhase)*0.25*tension;
+
+    // Glow
+    const gr = AC.createRadialGradient(n.x,n.y,0, n.x,n.y, n.r*8*pulse);
+    gr.addColorStop(0, hsl(n.hue,n.sat,n.lum, lifeAlpha*0.9));
+    gr.addColorStop(0.3, hsl(n.hue,n.sat,n.lum, lifeAlpha*0.25));
+    gr.addColorStop(1, 'transparent');
+    AC.fillStyle = gr;
+    AC.beginPath();
+    AC.arc(n.x,n.y, n.r*8*pulse,0,Math.PI*2);
+    AC.fill();
+
+    // Core dot
+    AC.beginPath();
+    AC.arc(n.x,n.y, n.r*pulse,0,Math.PI*2);
+    AC.fillStyle = hsl(n.hue,n.sat,90, lifeAlpha);
+    AC.fill();
+
+    // Update physics
+    n.x += n.vx; n.y += n.vy;
+    n.vx *= 0.995; n.vy *= 0.995;
+  }
+}
+
+// ── DRAW FLOW MODE ──
+function initFlowParticles() {
+  flowParticles.length = 0;
+  const W=artCanvas.width,H=artCanvas.height;
+  for (let i=0;i<MAX_FLOW;i++) {
+    flowParticles.push({
+      x:rand(0,W),y:rand(0,H),
+      age:rand(0,200),
+      hue:lerp(220,300,Math.random()),
+    });
+  }
+}
+
+function updateFlowField() {
+  const W=artCanvas.width,H=artCanvas.height;
+  for (let r=0;r<FLOW_ROWS;r++) {
+    for (let c=0;c<FLOW_COLS;c++) {
+      const x=c/FLOW_COLS, y=r/FLOW_ROWS;
+      // Perlin-like: multiple sine harmonics weighted by tension
+      const base = Math.sin(x*4+t*0.5)*Math.cos(y*3-t*0.3)*Math.PI;
+      const detail= tension*Math.sin(x*12+t*1.2)*Math.cos(y*10+t*0.9)*Math.PI*0.7;
+      const chaos = tension*tension*Math.sin(x*22-t*2)*Math.cos(y*18+t*1.7)*Math.PI*0.4;
+      flowField[r*FLOW_COLS+c] = base+detail+chaos;
+    }
+  }
+}
+
+function drawFlow() {
+  const W=artCanvas.width,H=artCanvas.height;
+  AC.fillStyle=`rgba(6,6,16,${lerp(0.02,0.08,tension)})`;
+  AC.fillRect(0,0,W,H);
+
+  updateFlowField();
+  const spd = lerp(0.8, 3.5, tension);
+
+  for (const p of flowParticles) {
+    const gc = Math.floor(p.x/W*FLOW_COLS);
+    const gr = Math.floor(p.y/H*FLOW_ROWS);
+    const idx = clamp(gr,0,FLOW_ROWS-1)*FLOW_COLS+clamp(gc,0,FLOW_COLS-1);
+    const angle = flowField[idx];
+    const nx = p.x+Math.cos(angle)*spd;
+    const ny = p.y+Math.sin(angle)*spd;
+
+    const alpha = lerp(0.03,0.18,tension)*(1-p.age/300);
+    AC.beginPath();
+    AC.moveTo(p.x,p.y);
+    AC.lineTo(nx,ny);
+    AC.strokeStyle=hsl(p.hue+tension*60,70,65,alpha);
+    AC.lineWidth=lerp(0.4,1.2,tension);
+    AC.stroke();
+
+    p.x=nx; p.y=ny; p.age++;
+    if (p.age>lerp(200,80,tension)||p.x<0||p.x>W||p.y<0||p.y>H) {
+      p.x=rand(0,W); p.y=rand(0,H);
+      p.age=0; p.hue=lerp(220,300,Math.random())+rand(-20,20);
+    }
+  }
+}
+
+// ── DRAW ATTRACTOR MODE ──
+function buildAttractor() {
+  const W=artCanvas.width,H=artCanvas.height;
+  const cx=W/2,cy=H/2;
+  const count = Math.floor(lerp(200,2000,tension));
+  attractorPts.length=0;
+
+  // Clifford attractor params shift with tension
+  const aa = lerp(-1.5,-2.5,tension)+Math.sin(t*0.1)*0.3;
+  const bb = lerp(-1.5, 2.5,tension)+Math.cos(t*0.13)*0.3;
+  const cc = lerp( 1.5,-1.5,tension)+Math.sin(t*0.07)*0.2;
+  const dd = lerp( 1.5, 2.5,tension)+Math.cos(t*0.11)*0.2;
+
+  let x=0.1,y=0.1;
+  const scale = lerp(80,120,tension);
+  for (let i=0;i<count;i++) {
+    const nx=Math.sin(aa*y)+cc*Math.cos(aa*x);
+    const ny=Math.sin(bb*x)+dd*Math.cos(bb*y);
+    x=nx; y=ny;
+    if (i>20) attractorPts.push({x:cx+x*scale,y:cy+y*scale});
+  }
+}
+
+function drawAttractor() {
+  const W=artCanvas.width,H=artCanvas.height;
+  AC.fillStyle=`rgba(6,6,16,${lerp(0.01,0.06,tension)})`;
+  AC.fillRect(0,0,W,H);
+
+  if (t%3<1) buildAttractor();
+
+  const alpha=lerp(0.03,0.12,tension);
+  for (let i=1;i<attractorPts.length;i++) {
+    const p=attractorPts[i-1],q=attractorPts[i];
+    const d=Math.hypot(q.x-p.x,q.y-p.y);
+    if (d>30) continue;
+    const hue=lerp(220,300,tension)+(i/attractorPts.length)*80;
+    AC.beginPath();
+    AC.moveTo(p.x,p.y);
+    AC.lineTo(q.x,q.y);
+    AC.strokeStyle=hsl(hue,80,65,alpha);
+    AC.lineWidth=0.5+tension*0.8;
+    AC.stroke();
+  }
+}
+
+// ── EEG VISUALIZER ──
+function updateEEG() {
+  // Simulate EEG as sum of sine waves at tension-influenced frequencies
+  const alpha_wave = Math.sin(t * (8 + tension*4) * 0.1) * 0.4;   // alpha 8-12Hz
+  const beta_wave  = Math.sin(t * (18 + tension*8) * 0.1) * 0.3 * tension;  // beta 18-30Hz
+  const gamma_wave = Math.sin(t * (40 + tension*20)* 0.1) * 0.2 * tension*tension; // gamma
+  const noise      = rand(-0.05,0.05);
+  const val        = clamp((alpha_wave+beta_wave+gamma_wave+noise)*0.5+0.5,0,1);
+
+  eegBuf[eegPtr % EEG_LEN] = val;
+  eegPtr++;
+
+  EC.fillStyle='rgba(6,6,16,0.9)';
+  EC.fillRect(0,0,300,40);
+
+  EC.beginPath();
+  for (let i=0;i<EEG_LEN;i++) {
+    const idx=(eegPtr+i)%EEG_LEN;
+    const x=(i/EEG_LEN)*300;
+    const y=40-(eegBuf[idx]*32)-4;
+    i===0?EC.moveTo(x,y):EC.lineTo(x,y);
+  }
+  EC.strokeStyle=tensionColor(tension,0.9);
+  EC.lineWidth=1;
+  EC.stroke();
+
+  // Zero line
+  EC.beginPath();
+  EC.moveTo(0,20);EC.lineTo(300,20);
+  EC.strokeStyle='rgba(42,42,74,0.4)';
+  EC.lineWidth=0.5;
+  EC.stroke();
+}
+
+// ── HUD UPDATE ──
+let sessionPeak = 0;
+function updateHUD() {
+  // Tension value
+  const tv=document.getElementById('tensionVal');
+  tv.textContent=(tension).toFixed(2);
+  tv.style.color=tensionColor(tension);
+
+  // Meters
+  function setMeter(id,vid,val){
+    document.getElementById(id).style.width=Math.round(val*100)+'%';
+    document.getElementById(vid).textContent=Math.round(val*100);
+  }
+  setMeter('mBrow','vBrow',browScore);
+  setMeter('mJaw', 'vJaw', jawScore);
+  setMeter('mGaze','vGaze',gazeScore);
+  setMeter('mLip', 'vLip', lipScore);
+
+  // Complexity
+  const cl=document.getElementById('complexityLevel');
+  if (tension<0.2)      { cl.textContent='calm';      cl.className=''; }
+  else if (tension<0.4) { cl.textContent='focused';   cl.className='level2'; }
+  else if (tension<0.65){ cl.textContent='engaged';   cl.className='level3'; }
+  else                  { cl.textContent='overdrive'; cl.className='level4'; }
+
+  // Stats
+  if (tension>sessionPeak) sessionPeak=tension;
+  document.getElementById('sNodes').textContent=nodeCount;
+  document.getElementById('sEdges').textContent=edgeCount;
+  document.getElementById('sPeak').textContent=sessionPeak.toFixed(2);
+
+  updateEEG();
+}
+
+// ── THOUGHT WHISPERS ──
+const thoughtLogEl=document.getElementById('thoughtLog');
+function spawnWhisper() {
+  const now=Date.now();
+  if (now-lastThought<3000) return;
+  lastThought=now;
+
+  let pool=WHISPERS.low;
+  if (tension>0.6) pool=WHISPERS.high;
+  else if (tension>0.3) pool=WHISPERS.mid;
+
+  const msg=pool[Math.floor(Math.random()*pool.length)];
+  const el=document.createElement('div');
+  el.className='thought-whisper';
+  el.textContent=msg;
+  thoughtLogEl.appendChild(el);
+  setTimeout(()=>el.remove(),4200);
+  if (thoughtLogEl.children.length>5) thoughtLogEl.firstChild.remove();
+}
+
+// ── FACE DETECTION LOOP ──
+async function detectLoop() {
+  if (!faceReady) return;
+
+  faceOverlay.width  = video.videoWidth  || 140;
+  faceOverlay.height = video.videoHeight || 100;
+
+  try {
+    const det = await faceapi
+      .detectSingleFace(video, new faceapi.TinyFaceDetectorOptions({inputSize:160,scoreThreshold:0.4}))
+      .withFaceExpressions();
+
+    FC.clearRect(0,0,faceOverlay.width,faceOverlay.height);
+
+    if (det) {
+      rawTension = computeTension(det.expressions);
+      // Exponential moving average for smoothness
+      tension = lerp(tension, rawTension, 0.12);
+
+      // Face rect
+      const b=det.detection.box;
+      const sw=faceOverlay.width/(video.videoWidth||140);
+      const sh=faceOverlay.height/(video.videoHeight||100);
+      const mx=faceOverlay.width - b.x*sw - b.width*sw;
+      FC.strokeStyle=tensionColor(tension,0.7);
+      FC.lineWidth=1;
+      FC.strokeRect(mx,b.y*sh,b.width*sw,b.height*sh);
+    } else {
+      // Decay tension when no face
+      tension = lerp(tension,0,0.05);
+    }
+  } catch(e) {
+    tension = lerp(tension,0,0.02);
+  }
+
+  setTimeout(detectLoop,160);
+}
+
+// ── SPAWN LOGIC — driven by tension ──
+let lastSpawnNode=0, lastSpawnEdge=0;
+function maybeSpawn() {
+  const now=t;
+  // More tension = faster spawn rate
+  const nodeRate  = lerp(3.0, 0.3, tension);
+  const edgeRate  = lerp(1.5, 0.15, tension);
+
+  if (renderMode==='graph') {
+    if (now-lastSpawnNode>nodeRate && tension>0.05) {
+      const count=Math.floor(lerp(1,4,tension));
+      for(let i=0;i<count;i++) spawnNode();
+      lastSpawnNode=now;
+    }
+    if (now-lastSpawnEdge>edgeRate && nodes.length>1 && tension>0.08) {
+      // Connect recent nodes to slightly older ones
+      const recent = nodes.slice(-Math.floor(lerp(2,8,tension)));
+      const pool   = nodes.slice(0,-1);
+      if (pool.length>0 && recent.length>0) {
+        const a=recent[Math.floor(Math.random()*recent.length)];
+        const b=pool[Math.floor(Math.random()*pool.length)];
+        spawnEdge(a,b);
+        // Sub-branching at high tension
+        if (tension>0.5 && pool.length>2) {
+          const c=pool[Math.floor(Math.random()*pool.length)];
+          spawnEdge(a,c);
+        }
+        if (tension>0.75 && pool.length>3) {
+          const d=pool[Math.floor(Math.random()*pool.length)];
+          spawnEdge(b,d);
+        }
+      }
+      lastSpawnEdge=now;
+    }
+  }
+
+  if (tension>0.15) spawnWhisper();
+}
+
+// ── MAIN LOOP ──
+let lastHUD=0;
+function loop() {
+  t += 0.016;
+
+  maybeSpawn();
+
+  if (renderMode==='graph')     drawGraph();
+  else if (renderMode==='flow') drawFlow();
+  else                           drawAttractor();
+
+  if (t-lastHUD>0.1) { updateHUD(); lastHUD=t; }
+
+  requestAnimationFrame(loop);
+}
+
+// ── MODE SWITCH ──
+function setMode(m) {
+  renderMode=m;
+  ['btnGraph','btnFlow','btnAttract'].forEach(id=>{
+    document.getElementById(id).classList.remove('active');
+  });
+  const map={'graph':'btnGraph','flow':'btnFlow','attractor':'btnAttract'};
+  document.getElementById(map[m]).classList.add('active');
+  if (m==='flow'&&flowParticles.length===0) initFlowParticles();
+  clearCanvas();
+}
+window.setMode=setMode;
+
+function clearCanvas() {
+  AC.fillStyle='#060610';
+  AC.fillRect(0,0,artCanvas.width,artCanvas.height);
+  nodes.length=0; edges.length=0;
+  nodeCount=0; edgeCount=0;
+}
+window.clearCanvas=clearCanvas;
+
+function saveCanvas() {
+  const link=document.createElement('a');
+  link.download='thought-'+ Date.now()+'.png';
+  link.href=artCanvas.toDataURL('image/png');
+  link.click();
+}
+window.saveCanvas=saveCanvas;
+
+// ── DEMO MODE (no face) ──
+function demoTension() {
+  // Gentle breathing simulation for demo
+  rawTension=0.2+Math.sin(t*0.3)*0.15+Math.sin(t*0.7)*0.08;
+  tension=lerp(tension,rawTension,0.05);
+  browScore=tension*0.8; jawScore=tension*0.5;
+  gazeScore=tension*0.7; lipScore=tension*0.4;
+  setTimeout(demoTension,100);
+}
+
+// ── LOADING PROGRESS ──
+function progress(pct,msg){
+  document.getElementById('loadFill').style.width=pct+'%';
+  document.getElementById('loadMsg').textContent=msg;
+}
+
+function loadScript(src){
+  return new Promise((res,rej)=>{
+    const s=document.createElement('script');
+    s.src=src; s.onload=res; s.onerror=rej;
+    document.head.appendChild(s);
+  });
+}
+
+// ── INIT ──
+async function init() {
+  progress(5,'Loading face-api.js…');
+  try { await loadScript(FACEAPI_SRC); }
+  catch(e) {
+    progress(100,'Running in demo mode (no network)');
+    startDemo(); return;
+  }
+
+  progress(30,'Opening camera…');
+  try {
+    const stream=await navigator.mediaDevices.getUserMedia({
+      video:{facingMode:'user',width:{ideal:320},height:{ideal:240}}
+    });
+    video.srcObject=stream;
+    await new Promise(r=>video.onloadedmetadata=r);
+    video.play();
+  } catch(e) {
+    document.getElementById('noCamera').style.display='flex';
+    progress(100,'Camera unavailable — demo mode');
+    startDemo(); return;
+  }
+
+  progress(50,'Loading TinyFaceDetector…');
+  try {
+    await faceapi.nets.tinyFaceDetector.loadFromUri(WEIGHTS_URL);
+    progress(80,'Loading expression model…');
+    await faceapi.nets.faceExpressionNet.loadFromUri(WEIGHTS_URL);
+  } catch(e) {
+    progress(100,'Model load failed — demo mode');
+    startDemo(); return;
+  }
+
+  faceReady=true;
+  progress(100,'Neural interface ready');
+
+  setTimeout(()=>{
+    document.getElementById('loadScreen').classList.add('gone');
+    detectLoop();
+    clearCanvas();
+    loop();
+  },500);
+}
+
+function startDemo() {
+  setTimeout(()=>{
+    document.getElementById('loadScreen').classList.add('gone');
+    demoTension();
+    clearCanvas();
+    initFlowParticles();
+    loop();
+  },600);
+}
+
+init();
+</script>
+</body>
+</html>
